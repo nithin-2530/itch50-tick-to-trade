@@ -1,0 +1,21 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 14
+
+cover: mode cover
+cover: depth 16
+
+[engines]
+smtbmc yices
+
+[script]
+read -formal risk_gate_and_csr.sv risk_gate_formal.sv
+prep -top risk_gate_formal
+
+[files]
+../rtl/risk_gate_and_csr.sv
+risk_gate_formal.sv
