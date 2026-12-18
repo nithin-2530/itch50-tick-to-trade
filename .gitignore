@@ -1,0 +1,23 @@
+# Build, sim, and synthesis artifacts
+sim_build/
+*.vvp
+*.vcd
+*.fst
+*.ghw
+
+# SymbiYosys generated work directories
+formal/skid/
+formal/skid_*/
+formal/risk_gate/
+formal/risk_gate_*/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Editor and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
