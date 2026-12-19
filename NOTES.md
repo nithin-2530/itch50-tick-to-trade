@@ -1,6 +1,6 @@
 # Implementation & Architecture Notes
 
-Notes on the trickier parts of the pipeline—mostly the places where synthesis, pipeline timing, and simulation have to agree.
+Notes on the trickier parts of the pipeline, mostly the places where synthesis, pipeline timing, and simulation have to agree.
 
 ## 1. 128-bit Sliding Window in `moldudp64_deframer.sv`
 
@@ -12,12 +12,12 @@ One subtle Verilog detail in `shifted_data & clean_mask`: when `rem_bytes == 0`,
 
 ## 2. Getting Xilinx `RAMB36E1` Inference on `order_table_ht.sv`
 
-If you put a reset loop (`for (i = 0; i < 256; i++) mem[i] <= '0`) on a memory array in SystemVerilog, Yosys/Vivado immediately drops it into flip-flops or LUTRAM instead of Block RAM—and 1,024 entries x 131 bits in FFs would blow up area (~134k FFs!).
+If you put a reset loop (`for (i = 0; i < 256; i++) mem[i] <= '0`) on a memory array in SystemVerilog, Yosys/Vivado immediately drops it into flip-flops or LUTRAM instead of Block RAM, and 1,024 entries x 131 bits in FFs would blow up area (~134k FFs).
 
 To get clean `RAMB36E1` inference across all 4 ways:
 1. `mem_w0..mem_w3` have **no reset clause** and exactly one synchronous read (`rdata_wX <= mem_wX[raddr]`) + one synchronous write (`if (we_wX) mem_wX[waddr] <= wdata`) inside `always_ff @(posedge clk)`.
 2. Valid flags live separately in 4 flip-flop vectors (`logic [255:0] valid_w0..3`), which reset or clear in 1 clock cycle.
-3. Yosys `read_verilog -sv` only allows 1 unpacked array dimension, so keeping the 4 ways as explicit `mem_w0..mem_w3` arrays avoided multi-dimensional array issues while matching 4 parallel BRAM banks (`8` `RAMB36E1` total—2 per 131-bit way).
+3. Yosys `read_verilog -sv` only allows 1 unpacked array dimension, so keeping the 4 ways as explicit `mem_w0..mem_w3` arrays avoided multi-dimensional array issues while matching 4 parallel BRAM banks (`8` `RAMB36E1` total, 2 per 131-bit way).
 
 ## 3. 1-Cycle RAW Hazard Forwarding & Two-Step `OP_REPLACE` (`'U'`)
 

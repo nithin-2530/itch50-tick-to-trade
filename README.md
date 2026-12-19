@@ -4,51 +4,17 @@ A streaming FPGA market-data and pre-trade risk pipeline written in pure SystemV
 
 Everything runs, formally proves, and synthesizes locally using open-source tools (`iverilog`, `yosys`, `sby`, `yices-smt2`).
 
-## Architecture
+## Pipeline Modules
 
-```text
-  64-bit AXI4-Stream (MoldUDP64 packets)
-         |
-         v
-+---------------------+
-| moldudp64_deframer  |  20B header strip, seq-gap check, 128-bit sliding shifter
-+---------------------+
-         |  (86-bit msg-aligned beats)
-         v
-+---------------------+
-|  axis_skid_buffer   |  breaks m_ready -> s_ready combinational paths
-+---------------------+
-         |
-         v
-+---------------------+
-|   itch50_decoder    |  cut-through 'A','E','X','D','U' decode + 4-symbol filter
-+---------------------+
-         |  (246-bit decoded command)
-         v
-+---------------------+
-|  axis_skid_buffer   |
-+---------------------+
-         |
-         v
-+---------------------+
-|   order_table_ht    |  4-way x 256-set BRAM hash table + 1-cycle RAW bypass
-+---------------------+
-         |  (book delta: sym, side, price, +/-qty)
-         v
-+---------------------+
-| top_of_book_engine  |  4x 8-level bid/ask price books + BBO comparator scan
-+---------------------+
-         |  (registered BBO snapshot)
-         v
-+---------------------+  <-- AXI4-Lite Slave CSRs (collars, limits, kill switch, stats)
-|  risk_gate_and_csr  |  imbalance trigger + 5 parallel single-cycle risk checks
-+---------------------+
-         |
-         v
-+---------------------+
-|   sync_fifo_fwft    |  outbound 147-bit OUCH order queue (m_ouch_valid/ready)
-+---------------------+
-```
+Packets enter `rtl/itch_tick_to_trade_top.sv` on a 64-bit AXI4-Stream slave bus (`s_axis_tdata` / `tkeep` / `tvalid` / `tready` / `tlast`) and step through the following stages:
+
+- **`rtl/moldudp64_deframer.sv`** - Strips the 20-byte MoldUDP64 header, checks for sequence gaps, and runs a 128-bit sliding shifter so variable-length ITCH messages always align onto byte 0 of the downstream stream.
+- **`rtl/axis_skid_buffer.sv`** - Two-entry registered skid buffers placed between the deframer, decoder, and hash table so `ready` backpressure has zero combinational feedthrough.
+- **`rtl/itch50_decoder.sv`** - Decodes `'A'`, `'E'`, `'X'`, `'D'`, and `'U'` messages cut-through as beats arrive, filters tickers against four runtime-configurable watchlist symbols, and drains unhandled message types cleanly.
+- **`rtl/order_table_ht.sv`** - 1,024-entry (4-way x 256-set) synchronous BRAM hash table mapping 64-bit `OrderRef` IDs to symbol, side, price, and open quantity, with a 1-entry forwarding register for back-to-back Read-After-Write hazards.
+- **`rtl/top_of_book_engine.sv` & `rtl/tob_symbol_book.sv`** - Per-symbol 8-level bid/ask price books with single-cycle best-bid/best-offer (BBO) scan logic across the 4 watched tickers.
+- **`rtl/risk_gate_and_csr.sv`** - Evaluates top-of-book volume imbalance and checks 5 pre-trade risk conditions in parallel (enable/kill-switch, clip cap, price collars, net share exposure, and cooldown timer), backed by an AXI4-Lite slave register file.
+- **`rtl/sync_fifo_fwft.sv`** - First-word-fall-through output FIFO holding accepted 147-bit OUCH order triggers (`m_ouch_valid` / `m_ouch_ready`).
 
 ## MoldUDP64 & ITCH-5.0 Alignment
 
